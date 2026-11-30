@@ -12,7 +12,7 @@
 [extension]
 id = "gmail"
 name = "Gmail"
-version = "0.4.0"
+version = "0.4.1"
 publisher = "aurelio"
 summary = "Gmail for every agent: search and read mail, draft and send it, with any number of Google accounts."
 node = ">=0.6,<1"
