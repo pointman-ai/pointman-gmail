@@ -12,9 +12,9 @@
 [extension]
 id = "gmail"
 name = "Gmail"
-version = "0.4.1"
+version = "0.5.0"
 publisher = "aurelio"
-summary = "Gmail for every agent: search and read mail, draft and send it, with any number of Google accounts."
+summary = "Gmail for every agent: search and read mail and its attachments, draft and send it, with any number of Google accounts."
 node = ">=0.6,<1"
 platforms = ["macos-arm64", "macos-x86_64", "linux-x86_64", "linux-arm64"]
 
@@ -130,6 +130,37 @@ description = "The message's id, from gmail.search."
 minLength = 1
 maxLength = 128
 pattern = "^[A-Za-z0-9_-]+$"
+
+[commands.params.properties.account]
+type = "string"
+description = "The label of the Google account it's in. Empty: the account setting's, else each account signed in until one has it."
+maxLength = 32
+pattern = "^([a-z0-9][a-z0-9._-]*)?$"
+
+[[commands]]
+kind = "gmail.attachment"
+title = "Fetch a message's attachments (id, name?, account?)"
+slash = "attachment"
+summary = "A message's attachments, all or the one named, posted back as board files; a PDF's text comes too"
+
+# From AttachmentParams in proto/gmail/v1/gmail.proto: `pointman-extension manifest write`
+[commands.params]
+type = "object"
+description = "gmail.attachment: a message's attachments posted back as board files, and a PDF's text with them."
+required = ["id"]
+additionalProperties = false
+
+[commands.params.properties.id]
+type = "string"
+description = "The message's id, from gmail.search."
+minLength = 1
+maxLength = 128
+pattern = "^[A-Za-z0-9_-]+$"
+
+[commands.params.properties.name]
+type = "string"
+description = "One attachment's name, as gmail.read lists it. Empty: every one."
+maxLength = 255
 
 [commands.params.properties.account]
 type = "string"

@@ -446,6 +446,26 @@ fn a_message_is_read_with_its_words_kept_out_of_the_text() {
 }
 
 #[test]
+fn attachments_are_posted_as_board_files_and_a_pdf_comes_with_its_text() {
+    let fake = Fake::start();
+    let node = both(&fake);
+    let done = node.run("gmail.attachment", json!({"id": "w1"})).unwrap();
+    let r = &done.result;
+    assert_eq!(r["account"], "work");
+    assert!(r["files"][0]["content"].as_str().unwrap().contains("Invoice 7 total 1250 EUR"), "{r}");
+    assert_eq!(std::fs::read(&done.outputs[0].path).unwrap(), common::pdf("Invoice 7 total 1250 EUR"));
+    assert_eq!((done.outputs[0].kind.as_str(), done.outputs[1].kind.as_str()), ("document", "image"));
+    assert_eq!(std::fs::read(&done.outputs[1].path).unwrap(), b"png", "a small one comes in the message itself");
+    let text = r["text"].as_str().unwrap();
+    assert!(text.contains("notes.pdf") && text.contains("logo.png") && !text.contains("Invoice 7"), "{text}");
+
+    let done = node.run("gmail.attachment", json!({"id": "w1", "name": "logo.png"})).unwrap();
+    assert_eq!(done.outputs.len(), 1);
+    let e = node.run("gmail.attachment", json!({"id": "w1", "name": "x.pdf"})).unwrap_err();
+    assert!(e.message.contains("no attachment x.pdf (it has: notes.pdf, logo.png)"), "{e:?}");
+}
+
+#[test]
 fn a_write_with_several_accounts_and_none_named_stops_and_lists_them() {
     let fake = Fake::start();
     let node = both(&fake);

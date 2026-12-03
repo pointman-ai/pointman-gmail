@@ -115,6 +115,29 @@ message Attachment {
   string name = 1;
   string mime_type = 2;
   int64 bytes = 3;
+  // gmail.attachment's, for a PDF: its text, cut at 200,000 characters. Private, as a body is.
+  string content = 4;
+  // Whether content was cut.
+  bool truncated = 5;
+  // gmail.attachment's: why a PDF has no content (a scan has no text).
+  string note = 6;
+}
+
+// gmail.attachment: a message's attachments posted back as board files, and a PDF's text with them.
+message AttachmentParams {
+  // The message's id, from gmail.search.
+  string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string = {min_len: 1, max_len: 128, pattern: "^[A-Za-z0-9_-]+$"}];
+  // One attachment's name, as gmail.read lists it. Empty: every one.
+  string name = 2 [(buf.validate.field).string.max_len = 255];
+  // The label of the Google account it's in. Empty: the account setting's, else each account signed in until one has it.
+  string account = 3 [(buf.validate.field).string = {max_len: 32, pattern: "^([a-z0-9][a-z0-9._-]*)?$"}];
+}
+
+message AttachmentResult {
+  string text = 1;
+  string account = 2;
+  // Each file posted, with a PDF's text in content.
+  repeated Attachment files = 3;
 }
 
 // gmail.draft: a draft in Gmail, nothing sent. A reply joins the message's thread.
