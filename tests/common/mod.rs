@@ -86,9 +86,35 @@ pub fn message(id: &str, thread: &str, from: &str, subject: &str, when_ms: u64, 
             {"name": "References", "value": "<first@mail.example.com>"}
         ], "parts": [
             {"mimeType": "text/plain", "body": {"size": text.len(), "data": b64(text)}},
-            {"mimeType": "application/pdf", "filename": "notes.pdf", "body": {"size": 2048, "attachmentId": "att1"}}
+            {"mimeType": "application/pdf", "filename": "notes.pdf", "body": {"size": 2048, "attachmentId": "att1"}},
+            {"mimeType": "image/png", "filename": "logo.png", "body": {"size": 3, "data": b64("png")}}
         ]}
     })
+}
+
+/// A one-page PDF with `text` on it, as an invoice comes (gdrive's tests').
+pub fn pdf(text: &str) -> Vec<u8> {
+    let stream = format!("BT /F1 12 Tf 72 720 Td ({text}) Tj ET");
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_string(),
+        format!("<< /Length {} >>\nstream\n{stream}\nendstream", stream.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_string(),
+    ];
+    let mut out = String::from("%PDF-1.4\n");
+    let mut offsets = Vec::new();
+    for (i, o) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.push_str(&format!("{} 0 obj\n{o}\nendobj\n", i + 1));
+    }
+    let xref = out.len();
+    out.push_str(&format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1));
+    for o in offsets {
+        out.push_str(&format!("{o:010} 00000 n \n"));
+    }
+    out.push_str(&format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1));
+    out.into_bytes()
 }
 
 impl Fake {
@@ -294,6 +320,14 @@ impl Fake {
             ("GET", ["gmail", "v1", "users", "me", "messages", id]) => {
                 match mb.messages.iter().find(|m| m["id"] == *id) {
                     Some(m) => (200, m.clone()),
+                    None => error(404, "notFound", "Requested entity was not found."),
+                }
+            }
+            ("GET", ["gmail", "v1", "users", "me", "messages", id, "attachments", "att1"]) => {
+                match mb.messages.iter().find(|m| m["id"] == *id) {
+                    Some(_) => {
+                        (200, json!({"size": 2048, "data": URL_SAFE_NO_PAD.encode(pdf("Invoice 7 total 1250 EUR"))}))
+                    }
                     None => error(404, "notFound", "Requested entity was not found."),
                 }
             }

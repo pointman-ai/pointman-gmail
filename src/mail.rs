@@ -21,6 +21,10 @@ pub const MAX_ATTACHED: u64 = 15 * 1024 * 1024;
 /// The most of a message's text a read gives.
 pub const MAX_BODY: usize = 100_000;
 
+/// The most of a PDF attachment's text gmail.attachment gives, and the largest file it posts: gdrive's.
+pub const MAX_TEXT: usize = 200_000;
+pub const MAX_FILE: u64 = 100 << 20;
+
 /// A message's headers by their lower-case names (the first of each).
 pub fn headers(msg: &Value) -> HashMap<String, String> {
     let mut out = HashMap::new();
@@ -107,16 +111,48 @@ pub fn text(msg: &Value) -> (String, bool) {
 
 /// A message's attachments: name, type and size.
 pub fn attachments(msg: &Value) -> Vec<Attachment> {
-    parts(&msg["payload"])
-        .into_iter()
-        .filter(|p| is_attachment(p))
-        .map(|p| Attachment {
-            name: p["filename"].as_str().unwrap_or_default().to_string(),
-            mime_type: p["mimeType"].as_str().unwrap_or_default().to_string(),
-            bytes: p["body"]["size"].as_i64().unwrap_or_default(),
-            ..Default::default()
-        })
-        .collect()
+    attachment_parts(msg).into_iter().map(listed).collect()
+}
+
+/// A message's attachments as Gmail gives them: each one's filename, mimeType and body (its attachmentId, or its
+/// data when it's small).
+pub fn attachment_parts(msg: &Value) -> Vec<&Value> {
+    parts(&msg["payload"]).into_iter().filter(|p| is_attachment(p)).collect()
+}
+
+/// An attachment's part: its name, type and size.
+pub fn listed(p: &Value) -> Attachment {
+    Attachment {
+        name: p["filename"].as_str().unwrap_or_default().to_string(),
+        mime_type: p["mimeType"].as_str().unwrap_or_default().to_string(),
+        bytes: p["body"]["size"].as_i64().unwrap_or_default(),
+        ..Default::default()
+    }
+}
+
+/// A file name that's safe to write in the work folder (gdrive's).
+pub fn safe_name(name: &str) -> String {
+    let kept: String =
+        name.chars().map(|c| if c.is_alphanumeric() || " ._-()".contains(c) { c } else { '_' }).collect();
+    let out: String =
+        kept.trim_matches(|c: char| c == '.' || c == '_' || c.is_whitespace()).chars().take(120).collect();
+    if out.is_empty() {
+        "file".into()
+    } else {
+        out
+    }
+}
+
+/// A PDF's text (gdrive's). A PDF of scans has none: that's said, not answered empty.
+pub fn pdf_text(data: &[u8]) -> anyhow::Result<String> {
+    let instead = "the file is posted, to look at";
+    let got = std::panic::catch_unwind(|| pdf_extract::extract_text_from_mem(data))
+        .map_err(|_| anyhow::anyhow!("couldn't read the PDF's text: {instead}"))?;
+    let text = got.map_err(|e| anyhow::anyhow!("couldn't read the PDF's text ({e}): {instead}"))?;
+    if text.trim().is_empty() {
+        bail!("the PDF has no text to read (a scan?): {instead}");
+    }
+    Ok(text)
 }
 
 /// HTML as text: no scripts, styles or tags, a line where a block ends, the common entities read, blank runs

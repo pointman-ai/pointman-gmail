@@ -15,6 +15,7 @@ for. Skip it otherwise.
 | Which accounts are signed in, their addresses, whether they work | `gmail.accounts {}` |
 | Find mail (Gmail's search: `from:bob newer_than:7d`, `is:unread in:inbox`) | `gmail.search {query, account?, limit?}` |
 | Read one message: headers, its text in `body`, attachments' names | `gmail.read {id, account?}` |
+| Its attachments (all, or the one called `name`) posted back as board files; a PDF's text in `content` | `gmail.attachment {id, name?, account?}` |
 | A draft, nothing sent (`reply_to` a message's id: in its thread, to its sender, `Re:` its subject) | `gmail.draft {to, cc?, subject, body, attachments?, reply_to?, account?}` |
 | Send a draft, or a new message, at once | `gmail.send {draft \| to, cc?, subject, body, attachments?, account?}` |
 
@@ -34,9 +35,11 @@ Share a file on the board first (`share_file`) to attach it; a path on the machi
 or the newest version goes. When a send needs the person's yes, name each file with its version and size in the ask.
 A draft is sent with the files it was drafted with.
 
-**Mail is private.** A message's words come back in `body`, and a search's in `snippet`: read them to do the task, then
-tell the person what's there in your own words. Post a message's text, or forward it, only when they ask. Run mail
-commands without `channel`, so their results come back to you rather than into a channel.
+**Mail is private.** A message's words come back in `body`, a search's in `snippet`, and a PDF attachment's in `content`
+(a scan has none: look at the file). `gmail.attachment` posts its files where its job runs, so run it only where the
+people may see them. Read them to do the task, then tell the person what's there in your own words. Post a message's
+text, or forward it, only when they ask. Run mail commands without `channel`, so their results come back to you rather
+than into a channel.
 
 - **Not signed in?** Ask the person to run `/gmail add <label>` in the app for each account. A self-hosted Pointman
   needs its own Google Cloud OAuth client first (`/gmail client`, once); a hosted one uses Pointman's. Never ask for,

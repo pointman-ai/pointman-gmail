@@ -14,10 +14,12 @@ use gmail::api::{access_token, agent, refusal, segment, shared_access_token, Api
 use gmail::mail::{self, Draft};
 use gmail::signin::{Client, SignIns, UPGRADE};
 use gmail::v1::{
-    Account, AccountsParams, AccountsResult, AddParams, AddResult, ClientParams, ClientResult, DraftParams,
-    DraftResult, Problem, ReadParams, ReadResult, SearchParams, SearchResult, SendParams, SendResult, Settings,
+    Account, AccountsParams, AccountsResult, AddParams, AddResult, AttachmentParams, AttachmentResult, ClientParams,
+    ClientResult, DraftParams, DraftResult, Problem, ReadParams, ReadResult, SearchParams, SearchResult, SendParams,
+    SendResult, Settings,
 };
 use gmail::{and, count, CLIENT_ITEM, PROVIDER, SHARED};
+use pointman_extension::protocol::output_request::Role;
 use pointman_extension::protocol::{CredentialsCodeRequest, CredentialsCodeResponse, CredentialsSignInRequest};
 use pointman_extension::{Extension, Handle, Job};
 use regex::Regex;
@@ -239,16 +241,85 @@ fn search(x: &Ext, _: &Job, p: SearchParams) -> anyhow::Result<SearchResult> {
     Ok(out)
 }
 
-fn read(x: &Ext, _: &Job, p: ReadParams) -> anyhow::Result<ReadResult> {
-    let labels = x.reads(&p.account)?;
+/// A message (`format=full`) from the account named, else the first account that has it.
+fn find(x: &Ext, account: &str, id: &str) -> anyhow::Result<(String, Value)> {
+    let labels = x.reads(account)?;
     let mut errors = Vec::new();
     for label in &labels {
-        match x.api(label, |api| api.get(&message_url(api, &p.id), &[("format", "full")])) {
-            Ok(v) => return Ok(message(label, &v)),
+        match x.api(label, |api| api.get(&message_url(api, id), &[("format", "full")])) {
+            Ok(v) => return Ok((label.clone(), v)),
             Err(e) => errors.push(format!("{label}: {e:#}")),
         }
     }
-    bail!("no message {} in {} ({})", p.id, and(&labels), errors.join("; "))
+    bail!("no message {id} in {} ({})", and(&labels), errors.join("; "))
+}
+
+fn read(x: &Ext, _: &Job, p: ReadParams) -> anyhow::Result<ReadResult> {
+    let (label, v) = find(x, &p.account, &p.id)?;
+    Ok(message(&label, &v))
+}
+
+/// A message's attachments (all, or the one named) posted back as board files, a PDF's text with each.
+fn attachment(x: &Ext, job: &Job, p: AttachmentParams) -> anyhow::Result<AttachmentResult> {
+    let (label, v) = find(x, &p.account, &p.id)?;
+    let all = mail::attachment_parts(&v);
+    let name = p.name.trim();
+    let chosen: Vec<&Value> = all.iter().copied().filter(|a| name.is_empty() || a["filename"] == name).collect();
+    if chosen.is_empty() {
+        let names: Vec<String> = all.iter().map(|a| s(&a["filename"])).collect();
+        bail!("message {} has no attachment {name} (it has: {})", p.id, names.join(", "));
+    }
+    let mut out = AttachmentResult { account: label.clone(), ..Default::default() };
+    let mut lines = Vec::new();
+    for part in chosen {
+        let mut a = mail::listed(part);
+        if a.bytes as u64 > mail::MAX_FILE {
+            bail!("{} is over {} MB, more than gmail.attachment takes", a.name, mail::MAX_FILE >> 20);
+        }
+        let data = match part["body"]["attachmentId"].as_str() {
+            Some(att) => {
+                let url = format!("users/me/messages/{}/attachments/{}", segment(&p.id), segment(att));
+                mail::decode(&s(&x.api(&label, |api| api.get(&api.gmail(&url), &[]))?["data"]))
+            }
+            None => mail::decode(part["body"]["data"].as_str().unwrap_or_default()),
+        };
+        let mut file = mail::safe_name(&a.name);
+        if job.work.join(&file).exists() {
+            file = format!("{}-{file}", out.files.len() + 1);
+        }
+        let path = job.work.join(&file);
+        std::fs::write(&path, &data).map_err(|e| anyhow!("couldn't write {}: {e}", path.display()))?;
+        let kind = if a.mime_type.starts_with("image/") { "image" } else { "document" };
+        job.output(&path, kind, Role::Main, json!({"title": a.name}));
+        a.bytes = data.len() as i64;
+        let mut line = format!("{} ({})", a.name, size(data.len() as u64));
+        if a.mime_type == "application/pdf" || a.name.to_lowercase().ends_with(".pdf") {
+            match mail::pdf_text(&data) {
+                Ok(text) => {
+                    (a.content, a.truncated) = mail::cut(text, mail::MAX_TEXT);
+                    let cut = if a.truncated { ", cut at 200,000" } else { "" };
+                    line += &format!(
+                        ": {} of text in content{cut}",
+                        count(a.content.chars().count(), "character", "characters")
+                    );
+                }
+                Err(e) => {
+                    a.note = format!("{e:#}");
+                    line += &format!(": {}", a.note);
+                }
+            }
+        }
+        lines.push(line);
+        out.files.push(a);
+    }
+    out.text = format!(
+        "Posted {} from \"{}\" in {label}: {}. Private, as mail is: say what's in them, and post their text only when \
+         asked.",
+        count(out.files.len(), "attachment", "attachments"),
+        mail::headers(&v).get("subject").cloned().unwrap_or_default(),
+        lines.join("; ")
+    );
+    Ok(out)
 }
 
 fn message(label: &str, v: &Value) -> ReadResult {
@@ -452,6 +523,8 @@ fn main() -> anyhow::Result<()> {
     ext.typed_command(move |job: &Job, p: SearchParams| search(&xx, job, p));
     let xx = x.clone();
     ext.typed_command(move |job: &Job, p: ReadParams| read(&xx, job, p));
+    let xx = x.clone();
+    ext.typed_command(move |job: &Job, p: AttachmentParams| attachment(&xx, job, p));
     let xx = x.clone();
     ext.typed_command(move |job: &Job, p: DraftParams| draft(&xx, job, p));
     let xx = x.clone();
